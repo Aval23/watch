@@ -615,6 +615,7 @@
   <img id="mart" alt="">
   <div class="txt"><div class="title" id="mtitle"></div><div class="sub" id="mshow"></div></div>
   <button class="icon" id="mpp" aria-label="Play or pause"><svg><use id="mppIcon" href="#i-play"/></svg></button>
+  <button class="icon" id="mclose" aria-label="Close"><svg><use href="#i-x"/></svg></button>
   <div id="mbar"></div>
 </div>
 
@@ -2554,6 +2555,28 @@
   $('seek').addEventListener('input', function () { seeking = true; $('tnow').textContent = clock(Number($('seek').value)) || '0:00'; });
   $('seek').addEventListener('change', function () { audio.currentTime = Number($('seek').value); seeking = false; });
   $('mpp').onclick = function (e) { e.stopPropagation(); toggle(); };
+  // Close the episode: stop it, keep its spot for next time, and forget it as "now playing"
+  // so the mini bar does not come back when the page reopens.
+  function closeEp() {
+    if (!nowEp) return;
+    var t = audio.currentTime, d = audio.duration || 0;
+    if (t > 0) {
+      var pos = store('pos', {});
+      pos[nowEp.id] = d && d - t < 30 ? -1 : Math.floor(t);
+      keep('pos', pos);
+    }
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
+    loaded = false;
+    nowEp = nowShow = null;
+    try { localStorage.removeItem('now'); } catch (e) {}
+    $('mini').hidden = true;
+    $('mbar').style.width = '0';
+    if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+  }
+  $('mclose').onclick = function (e) { e.stopPropagation(); closeEp(); };
   $('pp').onclick = toggle;
   $('back15').onclick = function () { skip(-15); };
   $('fwd30').onclick = function () { skip(30); };
