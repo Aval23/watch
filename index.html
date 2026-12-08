@@ -298,6 +298,7 @@
   .chan-btn span { width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
   .chan-btn.on img { border-color: var(--fg); }
   .chan-btn.on span { color: var(--fg); font-weight: 500; }
+  #subs .chans { margin-bottom: 0; }
 
   /* You */
   .you { padding: 16px 0; }
@@ -494,6 +495,10 @@
   <section id="subs" hidden>
     <div id="ptr"></div>
     <div class="chans" id="chans"></div>
+    <div class="tabs" id="stabs">
+      <button id="stVideos" class="on">Videos</button>
+      <button id="stShorts">Shorts</button>
+    </div>
     <div class="grid" id="sgrid"></div>
     <p class="note" id="snote" hidden></p>
   </section>
@@ -1114,7 +1119,11 @@
   }
 
   // Loaded in the background as soon as the page opens, so the tab is ready when tapped.
+  // Videos and Shorts split, like a channel page (2026-12-08, his ask). Each tab keeps
+  // its own feed, so switching back and forth costs nothing once both are loaded.
   var feeds = {};
+  var subKind = 'long';
+  function feedKey() { return subKind + ':' + (chanPick || ''); }
   var subsStarted = false;
   function startSubs() {
     if (subsStarted) return;
@@ -1160,18 +1169,28 @@
     done = done || function () {};
     if (!fresh) $('sgrid').innerHTML = '';
     if (!chanList.length) { $('sgrid').innerHTML = ''; snote('No subscriptions yet.'); done(); return; }
-    var want = chanPick;
-    if (feeds[want || '']) { drawFeed(feeds[want || '']); done(); return; }
+    var want = chanPick, kind = subKind, key = feedKey();
+    $('sgrid').className = kind === 'shorts' ? 'grid shorts' : 'grid';
+    if (feeds[key]) { drawFeed(feeds[key]); done(); return; }
     snote('');
-    if (!fresh) skeleton('sgrid', 4);
+    if (!fresh) skeleton('sgrid', kind === 'shorts' ? 6 : 4);
     api()
       .withSuccessHandler(function (res) {
         done();
-        feeds[want || ''] = res.items;
-        if (want === chanPick) drawFeed(res.items);
+        var items = res.items;
+        // A back end from before the split sends one mixed list and no kind: sort it here
+        // by length (3 minutes or shorter counts as a Short) until the new one is deployed.
+        if (res.kind === undefined) {
+          items = items.filter(function (v) {
+            var short = v.seconds > 0 && v.seconds <= 180;
+            return kind === 'shorts' ? short : !short;
+          });
+        }
+        feeds[key] = items;
+        if (want === chanPick && kind === subKind) drawFeed(items);
       })
       .withFailureHandler(function () { done(); unskeleton('sgrid'); snote('Something went wrong. Try again.'); })
-      .subscriptionFeed(want, !!fresh);
+      .subscriptionFeed(want, !!fresh, kind);
   }
 
   // Subscribe / Subscribed, like the app: white when you aren't, grey when you are;
@@ -1235,7 +1254,7 @@
       ptr.classList.remove('pull');
       if (dy > 120) {
         ptr.textContent = 'Refreshing…';
-        delete feeds[chanPick || ''];
+        delete feeds[feedKey()];
         loadFeed(true, function () { ptr.style.height = '0'; });
       } else {
         ptr.style.height = '0';
@@ -1245,8 +1264,10 @@
 
   function drawFeed(items) {
     $('sgrid').innerHTML = '';
-    items.forEach(function (v) { addCard(v, 'sgrid'); });
-    snote(items.length ? '' : 'No videos.');
+    var shorts = subKind === 'shorts';
+    $('sgrid').className = shorts ? 'grid shorts' : 'grid';
+    items.forEach(function (v) { (shorts ? addShort : addCard)(v, 'sgrid'); });
+    snote(items.length ? '' : shorts ? 'No Shorts.' : 'No videos.');
   }
 
   // Talk to text: the browser's speech recognition, searching as soon as you stop talking.
@@ -2143,6 +2164,15 @@
     toggleSub($('csubBtn'), c && c.head ? decode(c.head.title) : '');
   };
   $('cdesc').onclick = function () { $('cdesc').classList.toggle('short'); };
+  function subTab(kind) {
+    if (subKind === kind) return;
+    subKind = kind;
+    $('stVideos').classList.toggle('on', kind === 'long');
+    $('stShorts').classList.toggle('on', kind === 'shorts');
+    if (chanList) loadFeed();
+  }
+  $('stVideos').onclick = function () { subTab('long'); };
+  $('stShorts').onclick = function () { subTab('shorts'); };
   $('tabVideos').onclick = function () { if (curTab !== 'videos') { curTab = 'videos'; drawTab(); record('channel'); } };
   $('tabShorts').onclick = function () { if (curTab !== 'shorts') { curTab = 'shorts'; drawTab(); record('channel'); } };
   $('tabLists').onclick = function () { if (curTab !== 'playlists') { curTab = 'playlists'; drawTab(); record('channel'); } };
